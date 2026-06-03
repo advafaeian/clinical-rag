@@ -1,0 +1,42 @@
+# Core RAG framework
+llama-index
+llama-index-core
+
+# PDF Parsing
+llama-parse
+
+# Embeddings — Gemini
+llama-index-embeddings-google-genai
+google-generativeai
+
+# Embedding: BGE-M3 via HuggingFace Inference API 
+llama-index-embeddings-huggingface-api
+huggingface-hub
+
+# Embedding: Voyage AI
+llama-index-embeddings-voyageai
+voyageai
+
+# LLM — Gemini
+llama-index-llms-google-genai
+
+# Vector Store — ChromaDB
+chromadb
+llama-index-vector-stores-chroma
+
+# Reranker — Cohere
+cohere
+llama-index-postprocessor-cohere-rerank
+
+# Utilities
+python-dotenv
+rich           # pretty CLI output
+tqdm
+
+# UI
+streamlit
+streamlit-chat
+
+# Notebook
+jupyter
+ipykernel

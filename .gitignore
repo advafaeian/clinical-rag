@@ -1,0 +1,15 @@
+.DS_Store
+.env
+
+__pycache__/
+.venv-dev/
+
+draft/
+
+data/chroma_db/*
+!data/chroma_db/.gitkeep
+
+data/pdfs/*
+!data/pdfs/.gitkeep
+
+.streamlit/

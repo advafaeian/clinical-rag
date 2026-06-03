@@ -1,0 +1,99 @@
+"""
+config/settings.py
+──────────────────
+Single source of truth for all configuration.
+Reads from environment variables (or .env file).
+"""
+
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+# Load .env from project root
+load_dotenv(Path(__file__).parent.parent / ".env")
+
+
+# ─── Paths ────────────────────────────────────────────────────────────────────
+BASE_DIR = Path(__file__).parent.parent
+DATA_DIR = BASE_DIR / "data"
+PDF_DIR  = DATA_DIR / "pdfs"
+CHROMA_PERSIST_DIR = Path(os.getenv("CHROMA_PERSIST_DIR", str(DATA_DIR / "chroma_db")))
+
+# ─── API Keys ─────────────────────────────────────────────────────────────────
+LLAMA_PARSE_API_KEY: str       = os.getenv("LLAMA_PARSE_API_KEY", "")
+GEMINI_API_KEY:      str       = os.getenv("GEMINI_API_KEY", "")
+COHERE_API_KEY:      str       = os.getenv("COHERE_API_KEY", "")
+HF_TOKEN:            str       = os.getenv("HF_TOKEN", "")            # BGE-M3
+VOYAGE_API_KEY:      str       = os.getenv("VOYAGE_API_KEY", "")      # Voyage AI
+
+# ─── LlamaParse ───────────────────────────────────────────────────────────────
+LLAMA_PARSE_RESULT_TYPE: str = os.getenv("LLAMA_PARSE_RESULT_TYPE", "markdown")
+LLAMA_PARSE_LANGUAGE:    str = os.getenv("LLAMA_PARSE_LANGUAGE", "en")
+
+# ─── Embeddings ───────────────────────────────────────────────────────────────
+EMBEDDING_PROVIDER:   str = os.getenv("EMBEDDING_PROVIDER", "voyage")   # default: voyage
+EMBEDDING_BATCH_SIZE: int = int(os.getenv("EMBEDDING_BATCH_SIZE", "100"))
+
+# ─── ChromaDB ─────────────────────────────────────────────────────────────────
+# Each provider gets its own collection so you can have all three indexed
+# simultaneously and switch at query time without re-ingesting.
+_BASE_COLLECTION = os.getenv("CHROMA_COLLECTION_BASE", "derm_boards")
+
+def collection_name_for(provider: str) -> str:
+    """Return a provider-scoped collection name, e.g. 'derm_boards_voyage'."""
+    return f"{_BASE_COLLECTION}_{provider}"
+
+# Convenience: the active collection based on current EMBEDDING_PROVIDER
+CHROMA_COLLECTION_NAME: str = collection_name_for(EMBEDDING_PROVIDER)
+
+# ─── Retrieval ────────────────────────────────────────────────────────────────
+RETRIEVAL_TOP_K: int = int(os.getenv("RETRIEVAL_TOP_K", "15"))
+RERANK_TOP_N:    int = int(os.getenv("RERANK_TOP_N", "5"))
+
+# ─── LLM ──────────────────────────────────────────────────────────────────────
+GEMINI_MODEL:     str   = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-preview-05-20")
+LLM_TEMPERATURE:  float = float(os.getenv("LLM_TEMPERATURE", "0.1"))
+LLM_MAX_TOKENS:   int   = int(os.getenv("LLM_MAX_TOKENS", "2048"))
+
+# ─── Chunking ─────────────────────────────────────────────────────────────────
+CHUNK_SIZE:    int = int(os.getenv("CHUNK_SIZE", "512"))
+CHUNK_OVERLAP: int = int(os.getenv("CHUNK_OVERLAP", "64"))
+
+
+def validate(provider: str | None = None):
+    """
+    Raise early if required keys are missing.
+    Checks the provider-specific key in addition to always-required keys.
+    """
+    provider = provider or EMBEDDING_PROVIDER
+    missing = []
+
+    # Always required
+    for key in ("LLAMA_PARSE_API_KEY", "COHERE_API_KEY"):
+        if not os.getenv(key):
+            missing.append(key)
+
+    # LLM key (Gemini LLM is always used for answering)
+    if not os.getenv("GEMINI_API_KEY"):
+        missing.append("GEMINI_API_KEY")
+
+    # Provider-specific embedding key
+    _provider_keys = {
+        "gemini": "GEMINI_API_KEY",   # same key, already checked above
+        "bge_m3": "HF_TOKEN",
+        "voyage": "VOYAGE_API_KEY",
+    }
+    extra_key = _provider_keys.get(provider)
+    if extra_key and extra_key not in ("GEMINI_API_KEY",) and not os.getenv(extra_key):
+        missing.append(f"{extra_key}  (required for EMBEDDING_PROVIDER={provider})")
+
+    if missing:
+        raise EnvironmentError(
+            f"Missing required environment variables:\n"
+            + "\n".join(f"  • {k}" for k in missing)
+            + "\nCopy .env.example → .env and fill in your keys."
+        )
+
+    # Ensure directories exist
+    PDF_DIR.mkdir(parents=True, exist_ok=True)
+    CHROMA_PERSIST_DIR.mkdir(parents=True, exist_ok=True)
