@@ -36,6 +36,8 @@ from embeddings.providers import (
     stamp_collection,
 )
 
+from time import sleep
+
 console = Console()
 
 
@@ -104,17 +106,33 @@ def build_index(
         f"→ collection [cyan]{collection_name}[/cyan]"
     )
 
-    embed_model     = build_embed_model(provider)
     collection      = _get_or_create_collection(provider)
     vector_store    = ChromaVectorStore(chroma_collection=collection)
     storage_context = StorageContext.from_defaults(vector_store=vector_store)
 
-    index = VectorStoreIndex(
-        nodes=nodes,
-        storage_context=storage_context,
-        embed_model=embed_model,
-        show_progress=True,
-    )
+    max_retries = 5
+    for attempt in range(1, max_retries + 1):
+        try:
+            embed_model     = build_embed_model(provider)
+            collection      = _get_or_create_collection(provider)
+            vector_store    = ChromaVectorStore(chroma_collection=collection)
+            storage_context = StorageContext.from_defaults(vector_store=vector_store)
+            
+            index = VectorStoreIndex(
+                nodes=nodes,
+                storage_context=storage_context,
+                embed_model=embed_model,
+                show_progress=True,
+            )
+            break
+        except Exception as e:
+            if attempt == max_retries:
+                raise
+
+            console.print(
+                f"[yellow]Attempt {attempt}/{max_retries} failed:[/yellow] {e}"
+            )
+            sleep(2**attempt)
 
     # Stamp the collection so retrieval can auto-detect the provider
     stamp_collection(collection, provider)

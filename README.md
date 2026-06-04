@@ -112,8 +112,8 @@ python evaluation/eval_pipeline.py
 
 | Service | Key | Required for |
 |---------|-----|-------------|
-| LlamaCloud | `LLAMA_CLOUD_API_KEY` | PDF parsing (always) |
-| Google AI | `GOOGLE_API_KEY` | Gemini 2.5 Flash LLM (always) + Gemini embeddings |
+| LlamaCloud | `LLAMA_PARSE_API_KEY` | PDF parsing (always) |
+| Google AI | `GEMINI_API_KEY` | Gemini 2.5 Flash LLM (always) + Gemini embeddings |
 | Cohere | `COHERE_API_KEY` | Reranker (always) |
 | HuggingFace | `HF_TOKEN` | BGE-M3 embeddings only |
 | Voyage AI | `VOYAGE_API_KEY` | Voyage embeddings only |

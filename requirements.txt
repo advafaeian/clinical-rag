@@ -9,9 +9,9 @@ llama-parse
 llama-index-embeddings-google-genai
 google-generativeai
 
-# Embedding: BGE-M3 via HuggingFace Inference API 
-llama-index-embeddings-huggingface-api
-huggingface-hub
+# Embedding: BGE-M3 via Cloudflare Workers AI
+httpx                             # REST calls to Cloudflare Workers AI
+httpx[socks]
 
 # Embedding: Voyage AI
 llama-index-embeddings-voyageai

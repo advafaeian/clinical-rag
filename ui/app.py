@@ -59,7 +59,7 @@ st.markdown("""
 # ─── Provider descriptions ────────────────────────────────────────────────────
 PROVIDER_INFO = {
     "bge_m3": {
-        "label":   "BGE-M3  (BAAI — HuggingFace)",
+        "label":   "BGE-M3  (BAAI — Cloudflare Workers AI)",
         "desc":    "1024-dim · multilingual · strong on technical/medical text · no rate limits",
         "color":   "🟢",
     },

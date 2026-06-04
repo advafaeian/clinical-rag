@@ -3,7 +3,7 @@
 #  Usage: make <target>  [PROVIDER=bge_m3|voyage|gemini]
 # ──────────────────────────────────────────────────────────────────────────────
 
-PROVIDER ?= voyage
+PROVIDER ?= bge_m3
 
 .PHONY: help install setup status ingest ingest-voyage ingest-gemini ingest-reset query ui eval clean
 

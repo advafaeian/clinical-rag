@@ -7,7 +7,7 @@ Supported providers
 ───────────────────
   gemini   → models/gemini-embedding-001  (Google AI, 768-dim)
              Rate-limit prone (429s); use batch_size=5 + exponential backoff
-  bge_m3   → BAAI/bge-m3                  (HuggingFace Inference API, 1024-dim)
+  bge_m3   → BAAI/bge-m3                  (Cloudflare Workers AI, 1024-dim)
              Multilingual, strong on technical/medical text, no 429 issues
   voyage   → voyage-4-large               (Voyage AI, 2048-dim)
              Highest quality for long-context retrieval; best for medical text
@@ -50,7 +50,7 @@ console = Console()
 
 class EmbeddingProvider(str, Enum):
     GEMINI = "gemini"       # models/gemini-embedding-001
-    BGE_M3 = "bge_m3"      # BAAI/bge-m3 via HF Inference API
+    BGE_M3 = "bge_m3"      # BAAI/bge-m3 via Cloudflare Workers AI
     VOYAGE = "voyage"       # voyage-4-large via Voyage AI
 
     @classmethod
@@ -113,7 +113,7 @@ def _build_gemini() -> BaseEmbedding:
     api_key = cfg.GEMINI_API_KEY
     if not api_key:
         raise EnvironmentError(
-            "GOOGLE_GEMINI_KEY is required for the Gemini embedding provider."
+            "GEMINI_API_KEY is required for the Gemini embedding provider."
         )
 
     from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
@@ -133,34 +133,42 @@ def _build_gemini() -> BaseEmbedding:
 
 def _build_bge_m3() -> BaseEmbedding:
     """
-    BAAI/bge-m3 via Hugging Face Inference API
-    ───────────────────────────────────────────
+    BAAI/bge-m3 via Cloudflare Workers AI
+    ───────────────────────────────────────
     • Dim      : 1024
-    • Provider : HuggingFace Inference Providers (serverless)
-    • Strengths: multilingual, strong on technical/medical text
-    • No rate-limit pain — generous free tier
-    """
-    hf_token = cfg.HF_TOKEN
-    if not hf_token:
-        raise EnvironmentError(
-            "HF_TOKEN is required for the BGE-M3 embedding provider.\n"
-            "Get a free token at https://huggingface.co/settings/tokens"
-        )
+    • Provider : Cloudflare Workers AI REST API
+    • Endpoint : POST /accounts/{id}/ai/run/@cf/baai/bge-m3
+    • Strengths: multilingual, strong on technical/medical text, no rate-limit pain
+    • Auth      : CF_API_TOKEN + CF_ACCOUNT_ID from .env
 
-    try:
-        from llama_index.embeddings.huggingface_api import HuggingFaceInferenceAPIEmbedding
-    except ImportError:
-        raise ImportError(
-            "Install with: pip install llama-index-embeddings-huggingface-api"
+    Cloudflare Workers AI has no LlamaIndex native integration, so we use a
+    lightweight custom BaseEmbedding subclass (_CloudflareEmbedding below)
+    that calls the REST endpoint directly with httpx.
+    """
+    cf_token      = cfg.CF_API_TOKEN
+    cf_account_id = cfg.CF_ACCOUNT_ID
+
+    if not cf_token:
+        raise EnvironmentError(
+            "CF_API_TOKEN is required for the BGE-M3 embedding provider.\n"
+            "Get a token at https://dash.cloudflare.com/profile/api-tokens\n"
+            "Required permission: Workers AI — Read"
+        )
+    if not cf_account_id:
+        raise EnvironmentError(
+            "CF_ACCOUNT_ID is required for the BGE-M3 embedding provider.\n"
+            "Find it at https://dash.cloudflare.com → right sidebar → Account ID"
         )
 
     console.print(
         "  [dim]Provider:[/dim] [cyan]BGE-M3[/cyan] "
-        "(BAAI/bge-m3 via HuggingFace Inference API, 1024-dim)"
+        f"(BAAI/bge-m3 via Cloudflare Workers AI, 1024-dim, "
+        f"account={cf_account_id[:8]}…)"
     )
-    return HuggingFaceInferenceAPIEmbedding(
-        model_name="BAAI/bge-m3",
-        token=hf_token,
+    return _CloudflareEmbedding(
+        cf_account_id=cf_account_id,
+        cf_api_token=cf_token,
+        embed_batch_size=cfg.EMBEDDING_BATCH_SIZE,
     )
 
 
@@ -250,6 +258,126 @@ def stamp_collection(collection: Any, provider: EmbeddingProvider) -> None:
     existing = dict(collection.metadata or {})
     existing[PROVIDER_METADATA_KEY] = provider.value
     collection.modify(metadata=existing)
+
+
+# ─── Cloudflare Workers AI embedding ─────────────────────────────────────────
+
+class _CloudflareEmbedding(BaseEmbedding):
+    """
+    LlamaIndex-compatible embedding model backed by Cloudflare Workers AI.
+
+    Calls:
+        POST https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/baai/bge-m3
+
+    Request body:  {"text": ["sentence1", "sentence2", …]}
+    Response body: {"result": {"data": [[0.1, 0.2, …], …]}, "success": true}
+
+    Batching
+    ────────
+    Texts are split into batches of embed_batch_size and sent sequentially.
+    Cloudflare Workers AI free tier allows up to 10k neurons/min — batches
+    of 32 texts are well within limits for typical textbook corpora.
+    """
+
+    # Pydantic fields (LlamaIndex BaseEmbedding is a Pydantic model)
+    cf_account_id: str
+    cf_api_token:  str
+
+    # Cloudflare BGE-M3 endpoint template
+    _ENDPOINT_TMPL: str = (
+        "https://api.cloudflare.com/client/v4/accounts/{account_id}"
+        "/ai/run/@cf/baai/bge-m3"
+    )
+
+    def __init__(
+        self,
+        cf_account_id: str,
+        cf_api_token: str,
+        embed_batch_size: int = 32,
+    ):
+        super().__init__(
+            model_name="@cf/baai/bge-m3",
+            embed_batch_size=embed_batch_size,
+            cf_account_id=cf_account_id,
+            cf_api_token=cf_api_token,
+        )
+
+    # ── Internal helpers ──────────────────────────────────────────────────────
+
+    def _endpoint(self) -> str:
+        return self._ENDPOINT_TMPL.format(account_id=self.cf_account_id)
+
+    def _headers(self) -> dict:
+        return {
+            "Authorization": f"Bearer {self.cf_api_token}",
+            "Content-Type":  "application/json",
+        }
+
+    def _call_api(self, texts: list[str]) -> list[list[float]]:
+        """
+        POST a batch of texts to Cloudflare and return the embedding vectors.
+        Raises RuntimeError on non-200 or success=false responses.
+        """
+        import httpx
+
+        payload  = {"text": texts}
+        response = httpx.post(
+            self._endpoint(),
+            headers=self._headers(),
+            json=payload,
+            timeout=60.0,
+        )
+
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"Cloudflare Workers AI returned HTTP {response.status_code}:\n"
+                f"{response.text}"
+            )
+
+        body = response.json()
+        if not body.get("success", False):
+            errors = body.get("errors", [])
+            raise RuntimeError(
+                f"Cloudflare Workers AI error: {errors}"
+            )
+
+        # shape: {"result": {"data": [[float, …], …]}}
+        vectors: list[list[float]] = body["result"]["data"]
+        if len(vectors) != len(texts):
+            raise RuntimeError(
+                f"Cloudflare returned {len(vectors)} vectors for {len(texts)} texts."
+            )
+        return vectors
+
+    def _embed_in_batches(self, texts: list[str]) -> list[list[float]]:
+        """Split texts into batches, call API per batch, reassemble."""
+        batch_size = self.embed_batch_size
+        all_vectors: list[list[float]] = []
+        for start in range(0, len(texts), batch_size):
+            batch   = texts[start : start + batch_size]
+            vectors = self._call_api(batch)
+            all_vectors.extend(vectors)
+        return all_vectors
+
+    # ── LlamaIndex BaseEmbedding interface ────────────────────────────────────
+
+    def _get_query_embedding(self, query: str) -> list[float]:
+        return self._call_api([query])[0]
+
+    def _get_text_embedding(self, text: str) -> list[float]:
+        return self._call_api([text])[0]
+
+    def _get_text_embeddings(self, texts: list[str]) -> list[list[float]]:
+        return self._embed_in_batches(texts)
+
+    async def _aget_query_embedding(self, query: str) -> list[float]:
+        return self._get_query_embedding(query)
+
+    async def _aget_text_embedding(self, text: str) -> list[float]:
+        return self._get_text_embedding(text)
+
+    async def _aget_text_embeddings(self, texts: list[str]) -> list[list[float]]:
+        return self._get_text_embeddings(texts)
 
 
 # ─── 429-resilient wrapper ────────────────────────────────────────────────────
