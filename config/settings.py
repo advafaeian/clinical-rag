@@ -56,7 +56,11 @@ RETRIEVAL_TOP_K: int = int(os.getenv("RETRIEVAL_TOP_K", "15"))
 RERANK_TOP_N:    int = int(os.getenv("RERANK_TOP_N", "5"))
 
 # ─── LLM ──────────────────────────────────────────────────────────────────────
+# LLM_PROVIDER controls which model answers the questions.
+# Valid values: "gemini" | "deepseek"
+LLM_PROVIDER:     str   = os.getenv("LLM_PROVIDER", "gemini")
 GEMINI_MODEL:     str   = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-preview-05-20")
+# Cloudflare Workers AI LLM — used when LLM_PROVIDER=deepseek
 LLM_TEMPERATURE:  float = float(os.getenv("LLM_TEMPERATURE", "0.1"))
 LLM_MAX_TOKENS:   int   = int(os.getenv("LLM_MAX_TOKENS", "2048"))
 
@@ -78,9 +82,11 @@ def validate(provider: str | None = None):
         if not os.getenv(key):
             missing.append(key)
 
-    # LLM key (Gemini LLM is always used for answering)
-    if not os.getenv("GEMINI_API_KEY"):
-        missing.append("GEMINI_API_KEY")
+    # LLM key — only required when Gemini is the chosen LLM or embedding provider
+    llm_provider = os.getenv("LLM_PROVIDER", "gemini")
+    if llm_provider == "gemini" or provider == "gemini":
+        if not os.getenv("GEMINI_API_KEY"):
+            missing.append("GEMINI_API_KEY")
 
     # Provider-specific embedding key
     _provider_keys = {

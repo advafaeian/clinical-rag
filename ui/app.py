@@ -20,7 +20,7 @@ import streamlit as st
 
 from embeddings.providers  import EmbeddingProvider
 from ingestion.indexer     import list_indexed_providers
-from pipeline.rag_pipeline import DermRAGPipeline, RAGResponse
+from pipeline.rag_pipeline import DermRAGPipeline, RAGResponse, LLMProvider
 import config.settings as cfg
 
 # ─── Page config ──────────────────────────────────────────────────────────────
@@ -75,6 +75,19 @@ PROVIDER_INFO = {
     },
 }
 
+LLM_INFO = {
+    "gemini": {
+        "label": "Gemini 2.5 Flash  (Google AI)",
+        "desc":  "Fast · multimodal · strong reasoning · requires GEMINI_API_KEY",
+        "color": "🟡",
+    },
+    "deepseek": {
+        "label": "DeepSeek-R1-Distill-Qwen-32B  (Cloudflare Workers AI)",
+        "desc":  "Open-weight · strong medical reasoning · uses CF_API_TOKEN (same as BGE-M3)",
+        "color": "🟠",
+    },
+}
+
 SAMPLE_QUESTIONS = [
     "What are the diagnostic criteria for psoriasis?",
     "Describe the treatment ladder for atopic dermatitis.",
@@ -99,8 +112,8 @@ def get_indexed_providers() -> list[str]:
 
 
 @st.cache_resource(show_spinner="Loading pipeline…")
-def get_pipeline(provider: str) -> DermRAGPipeline:
-    return DermRAGPipeline.from_existing_index(provider=provider)
+def get_pipeline(provider: str, llm_provider: str) -> DermRAGPipeline:
+    return DermRAGPipeline.from_existing_index(provider=provider, llm_provider=llm_provider)
 
 
 # ─── Sidebar ──────────────────────────────────────────────────────────────────
@@ -151,6 +164,30 @@ with st.sidebar:
 
     st.divider()
 
+    # ── LLM provider selector ─────────────────────────────────────────────────
+    st.subheader("🤖 LLM Provider")
+
+    llm_options = {
+        p: f"{LLM_INFO[p]['color']}  {LLM_INFO[p]['label']}"
+        for p in LLM_INFO
+    }
+
+    default_llm_idx = 0
+    if cfg.LLM_PROVIDER in llm_options:
+        default_llm_idx = list(llm_options.keys()).index(cfg.LLM_PROVIDER)
+
+    selected_llm = st.selectbox(
+        "Select answering model:",
+        options=list(llm_options.keys()),
+        format_func=lambda p: llm_options[p],
+        index=default_llm_idx,
+        key="llm_select",
+    )
+    llm_info = LLM_INFO.get(selected_llm, {})
+    st.caption(llm_info.get("desc", ""))
+
+    st.divider()
+
     # Sample questions
     st.subheader("📋 Sample Questions")
     for q in SAMPLE_QUESTIONS:
@@ -162,8 +199,7 @@ with st.sidebar:
     col1, col2 = st.columns(2)
     with col1:
         if st.button("🗑️ Clear Chat", use_container_width=True):
-            key = f"messages_{selected_provider}"
-            st.session_state[key] = []
+            st.session_state[history_key] = []
             st.rerun()
     with col2:
         if st.button("🔄 Reload Index", use_container_width=True):
@@ -171,7 +207,7 @@ with st.sidebar:
             st.cache_data.clear()
             st.rerun()
 
-    st.caption("LlamaParse · LlamaIndex · ChromaDB\nCohere Reranker · Gemini 2.5 Flash")
+    st.caption("LlamaParse · LlamaIndex · ChromaDB\nCohere Reranker · Gemini 2.5 Flash · DeepSeek-R1")
 
 
 # ─── Main area ────────────────────────────────────────────────────────────────
@@ -182,13 +218,14 @@ with col_title:
 with col_badge:
     st.markdown(
         f'<div style="padding-top:18px">'
-        f'<span class="provider-badge">{info.get("color","")} {selected_provider}</span>'
+        f'<span class="provider-badge">{info.get("color","")} {selected_provider}</span><br>'
+        f'<span class="provider-badge">{llm_info.get("color","")} {selected_llm}</span>'
         f'</div>',
         unsafe_allow_html=True,
     )
 
-# Per-provider message history
-history_key = f"messages_{selected_provider}"
+# Per-provider+llm message history (switching either resets context cleanly)
+history_key = f"messages_{selected_provider}_{selected_llm}"
 if history_key not in st.session_state:
     st.session_state[history_key] = []
 
@@ -217,9 +254,9 @@ if user_input:
         st.markdown(user_input)
 
     with st.chat_message("assistant"):
-        with st.spinner(f"Searching ({selected_provider}) and composing answer…"):
+        with st.spinner(f"Searching ({selected_provider}) · answering ({selected_llm}) …"):
             try:
-                pipeline   = get_pipeline(selected_provider)
+                pipeline   = get_pipeline(selected_provider, selected_llm)
                 rag_resp: RAGResponse = pipeline.query(user_input)
 
                 st.markdown(rag_resp.answer)

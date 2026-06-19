@@ -106,10 +106,6 @@ def build_index(
         f"→ collection [cyan]{collection_name}[/cyan]"
     )
 
-    collection      = _get_or_create_collection(provider)
-    vector_store    = ChromaVectorStore(chroma_collection=collection)
-    storage_context = StorageContext.from_defaults(vector_store=vector_store)
-
     max_retries = 5
     for attempt in range(1, max_retries + 1):
         try:

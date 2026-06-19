@@ -38,6 +38,8 @@ import time
 from enum import Enum
 from typing import Any
 
+from pydantic import PrivateAttr
+
 from llama_index.core.embeddings import BaseEmbedding
 from rich.console import Console
 
@@ -124,7 +126,7 @@ def _build_gemini() -> BaseEmbedding:
     )
     return _RateLimitedEmbedding(
         GoogleGenAIEmbedding(
-            model_name="models/gemini-embedding-001",   # ← correct name
+            model_name="models/gemini-embedding-001",   
             api_key=api_key,
             embed_batch_size=cfg.EMBEDDING_BATCH_SIZE,
         )
@@ -389,16 +391,16 @@ class _RateLimitedEmbedding(BaseEmbedding):
 
     All other providers don't need this; it's only applied to Gemini.
     """
+    _inner: BaseEmbedding = PrivateAttr()
+    _max_retries: int = PrivateAttr(default=5)
 
     def __init__(self, inner: BaseEmbedding, max_retries: int = 5):
-        # Store inner model — bypass Pydantic by using object.__setattr__
-        object.__setattr__(self, "_inner", inner)
-        object.__setattr__(self, "_max_retries", max_retries)
-        # Initialise BaseEmbedding (required)
         super().__init__(
             model_name=inner.model_name,
             embed_batch_size=inner.embed_batch_size,
         )
+        self._inner = inner
+        self._max_retries = max_retries
 
     def _retry(self, fn, *args, **kwargs):
         delay = 5.0

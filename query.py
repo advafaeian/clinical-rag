@@ -22,13 +22,16 @@ from rich.table    import Table
 import config.settings as cfg
 from embeddings.providers      import EmbeddingProvider
 from ingestion.indexer         import list_indexed_providers
-from pipeline.rag_pipeline     import DermRAGPipeline
+from pipeline.rag_pipeline     import DermRAGPipeline, LLMProvider
 
 console = Console()
 
 
 def print_response(response):
-    console.print(Rule(f"[bold cyan]Answer[/bold cyan]  [dim](embedding: {response.embedding_provider})[/dim]"))
+    console.print(Rule(
+        f"[bold cyan]Answer[/bold cyan]  "
+        f"[dim](embed: {response.embedding_provider} · llm: {response.llm_provider})[/dim]"
+    ))
     console.print(Markdown(response.answer))
     console.print(Rule("[dim]Sources[/dim]"))
     for src in response.sources:
@@ -92,6 +95,16 @@ Examples:
         ),
     )
     parser.add_argument(
+        "--llm", "-l",
+        type=str,
+        default=None,
+        choices=[e.value for e in LLMProvider],
+        help=(
+            "Which LLM to use for answering. "
+            f"Defaults to LLM_PROVIDER in .env (currently: {cfg.LLM_PROVIDER})"
+        ),
+    )
+    parser.add_argument(
         "--interactive", "-i",
         action="store_true",
         help="Launch an interactive REPL session",
@@ -121,7 +134,10 @@ Examples:
 
     cfg.validate(provider=args.provider or cfg.EMBEDDING_PROVIDER)
 
-    pipeline = DermRAGPipeline.from_existing_index(provider=args.provider)
+    pipeline = DermRAGPipeline.from_existing_index(
+        provider=args.provider,
+        llm_provider=args.llm,
+    )
 
     if args.interactive or not args.question:
         interactive_mode(pipeline)

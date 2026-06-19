@@ -53,6 +53,9 @@ ingest-voyage:
 ingest-gemini:
 	python ingest.py --provider gemini
 
+ingest-bge:
+	python ingest.py --provider bge_m3 
+
 ingest-reset:
 	python ingest.py --provider $(PROVIDER) --reset
 
