@@ -22,7 +22,14 @@ from llama_index.core import Document
 from rich.console import Console
 from rich.progress import track
 
+# ingestion/parser.py  — add these imports
+from pypdf import PdfReader, PdfWriter   # pip install pypdf
+import tempfile, math
+
 import config.settings as cfg
+
+
+
 
 console = Console()
 
@@ -41,9 +48,11 @@ def build_parser() -> LlamaParse:
             "Do not skip figure captions — they contain clinically relevant descriptions. "
             "Maintain the hierarchy of chapter → section → subsection."
         ),
-        verbose=False,
+        verbose=False
     )
 
+
+LARGE_FILE_THRESHOLD_MB = 50
 
 def parse_pdf(pdf_path: Path, parser: LlamaParse | None = None) -> List[Document]:
     """
@@ -55,6 +64,14 @@ def parse_pdf(pdf_path: Path, parser: LlamaParse | None = None) -> List[Document
         - page_label : page number (1-indexed)
     """
     parser = parser or build_parser()
+    size_mb = pdf_path.stat().st_size / (1024 * 1024)
+
+    if size_mb > LARGE_FILE_THRESHOLD_MB:
+        console.print(
+            f"  [yellow]Large file ({size_mb:.0f} MB) — using batch upload[/yellow]"
+        )
+        return parse_pdf_in_batches(pdf_path, parser=parser)
+
     console.print(f"  [cyan]Parsing[/cyan] {pdf_path.name} …")
 
     documents: List[Document] = parser.load_data(str(pdf_path))
@@ -105,3 +122,83 @@ def parse_all_pdfs(pdf_dir: Path | None = None) -> List[Document]:
         f"{len(all_documents)} total pages from {len(pdf_files)} file(s)"
     )
     return all_documents
+
+
+
+
+BATCH_SIZE_PAGES = 50  # pages per upload; tune down if 200MB still fails
+
+def parse_pdf_in_batches(
+    pdf_path: Path,
+    parser: LlamaParse | None = None,
+    batch_size: int = BATCH_SIZE_PAGES,
+) -> List[Document]:
+    """
+    Split a large PDF into page-range batches, upload each one separately,
+    then merge the results. Safe to retry per batch on network failure.
+    """
+    parser = parser or build_parser()
+    reader = PdfReader(str(pdf_path))
+    total_pages = len(reader.pages)
+    n_batches = math.ceil(total_pages / batch_size)
+
+    console.print(
+        f"  [cyan]Batch-parsing[/cyan] {pdf_path.name} "
+        f"({total_pages} pages → {n_batches} batches of ≤ {batch_size} pages)"
+    )
+
+    all_docs: List[Document] = []
+    page_offset = 0  # tracks real page number across batches
+
+    for batch_idx in range(n_batches):
+        start = batch_idx * batch_size
+        end   = min(start + batch_size, total_pages)
+
+        # Write this slice to a temp file
+        writer = PdfWriter()
+        for p in range(start, end):
+            writer.add_page(reader.pages[p])
+
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+            writer.write(tmp)
+            tmp_path = Path(tmp.name)
+
+        # Retry loop per batch
+        max_retries = 5
+        for attempt in range(1, max_retries + 1):
+            try:
+                console.print(
+                    f"    Batch {batch_idx+1}/{n_batches} "
+                    f"(pages {start+1}–{end}) attempt {attempt}…"
+                )
+                batch_docs = parser.load_data(str(tmp_path))
+                break
+            except Exception as e:
+                if attempt == max_retries:
+                    tmp_path.unlink(missing_ok=True)
+                    raise RuntimeError(
+                        f"Batch {batch_idx+1} failed after {max_retries} attempts: {e}"
+                    ) from e
+                wait = 2 ** attempt
+                console.print(f"    [yellow]Retrying in {wait}s…[/yellow]")
+                sleep(wait)
+
+        tmp_path.unlink(missing_ok=True)
+
+        # Fix page numbers: LlamaParse labels pages 1…N within each batch
+        for i, doc in enumerate(batch_docs):
+            real_page = page_offset + i + 1
+            doc.metadata.update({
+                "file_name":  pdf_path.stem,
+                "file_path":  str(pdf_path),
+                "page_label": str(real_page),
+                "source":     pdf_path.stem,
+            })
+        all_docs.extend(batch_docs)
+        page_offset += len(batch_docs)
+
+    console.print(
+        f"  [green]✓[/green] {pdf_path.name} → {len(all_docs)} pages parsed "
+        f"across {n_batches} batches"
+    )
+    return all_docs
