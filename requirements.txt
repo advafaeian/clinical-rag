@@ -32,7 +32,7 @@ llama-index-postprocessor-cohere-rerank
 python-dotenv
 rich           # pretty CLI output
 tqdm
-pypdf
+pymupdf
 
 # UI
 streamlit

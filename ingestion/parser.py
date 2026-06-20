@@ -23,8 +23,9 @@ from rich.console import Console
 from rich.progress import track
 
 # ingestion/parser.py  — add these imports
-from pypdf import PdfReader, PdfWriter   # pip install pypdf
 import tempfile, math
+import fitz # pymupdf
+from time import sleep
 
 import config.settings as cfg
 
@@ -126,7 +127,7 @@ def parse_all_pdfs(pdf_dir: Path | None = None) -> List[Document]:
 
 
 
-BATCH_SIZE_PAGES = 50  # pages per upload; tune down if 200MB still fails
+BATCH_SIZE_PAGES = 500  # pages per upload;
 
 def parse_pdf_in_batches(
     pdf_path: Path,
@@ -138,64 +139,68 @@ def parse_pdf_in_batches(
     then merge the results. Safe to retry per batch on network failure.
     """
     parser = parser or build_parser()
-    reader = PdfReader(str(pdf_path))
-    total_pages = len(reader.pages)
-    n_batches = math.ceil(total_pages / batch_size)
 
-    console.print(
-        f"  [cyan]Batch-parsing[/cyan] {pdf_path.name} "
-        f"({total_pages} pages → {n_batches} batches of ≤ {batch_size} pages)"
-    )
+    with fitz.open(str(pdf_path)) as src:
+        total_pages = src.page_count  # not len(src.pages)
+        n_batches = math.ceil(total_pages / batch_size)
 
-    all_docs: List[Document] = []
-    page_offset = 0  # tracks real page number across batches
+        console.print(
+            f"  [cyan]Batch-parsing[/cyan] {pdf_path.name} "
+            f"({total_pages} pages → {n_batches} batches of ≤ {batch_size} pages)"
+        )
 
-    for batch_idx in range(n_batches):
-        start = batch_idx * batch_size
-        end   = min(start + batch_size, total_pages)
+        all_docs: List[Document] = []
+        page_offset = 0  # tracks real page number across batches
 
-        # Write this slice to a temp file
-        writer = PdfWriter()
-        for p in range(start, end):
-            writer.add_page(reader.pages[p])
+        for batch_idx in range(n_batches):
+            start = batch_idx * batch_size
+            end   = min(start + batch_size, total_pages)
 
-        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
-            writer.write(tmp)
-            tmp_path = Path(tmp.name)
+            with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+                tmp_path = Path(tmp.name)
+            
+            with fitz.open() as dst:
+                dst.insert_pdf(src, from_page=start, to_page=end - 1)  # end is inclusive here
+                dst.save(str(tmp_path)) 
 
-        # Retry loop per batch
-        max_retries = 5
-        for attempt in range(1, max_retries + 1):
-            try:
-                console.print(
-                    f"    Batch {batch_idx+1}/{n_batches} "
-                    f"(pages {start+1}–{end}) attempt {attempt}…"
-                )
-                batch_docs = parser.load_data(str(tmp_path))
-                break
-            except Exception as e:
-                if attempt == max_retries:
-                    tmp_path.unlink(missing_ok=True)
-                    raise RuntimeError(
-                        f"Batch {batch_idx+1} failed after {max_retries} attempts: {e}"
-                    ) from e
-                wait = 2 ** attempt
-                console.print(f"    [yellow]Retrying in {wait}s…[/yellow]")
-                sleep(wait)
 
-        tmp_path.unlink(missing_ok=True)
+            # Retry loop per batch
+            max_retries = 5
+            for attempt in range(1, max_retries + 1):
+                try:
+                    console.print(
+                        f"    Batch {batch_idx+1}/{n_batches} "
+                        f"(pages {start+1}–{end}) attempt {attempt}…"
+                    )
+                    batch_docs = parser.load_data(str(tmp_path))
+                    
+                    if not batch_docs:  # LlamaParse failed silently
+                        raise ValueError("LlamaParse returned empty result")
+                    
+                    break
+                except Exception as e:
+                    if attempt == max_retries:
+                        tmp_path.unlink(missing_ok=True)
+                        raise RuntimeError(
+                            f"Batch {batch_idx+1} failed after {max_retries} attempts: {e}"
+                        ) from e
+                    wait = 2 ** attempt
+                    console.print(f"    [yellow]Retrying in {wait}s…[/yellow]")
+                    sleep(wait)
 
-        # Fix page numbers: LlamaParse labels pages 1…N within each batch
-        for i, doc in enumerate(batch_docs):
-            real_page = page_offset + i + 1
-            doc.metadata.update({
-                "file_name":  pdf_path.stem,
-                "file_path":  str(pdf_path),
-                "page_label": str(real_page),
-                "source":     pdf_path.stem,
-            })
-        all_docs.extend(batch_docs)
-        page_offset += len(batch_docs)
+            tmp_path.unlink(missing_ok=True)
+
+            # Fix page numbers: LlamaParse labels pages 1…N within each batch
+            for i, doc in enumerate(batch_docs):
+                real_page = page_offset + i + 1
+                doc.metadata.update({
+                    "file_name":  pdf_path.stem,
+                    "file_path":  str(pdf_path),
+                    "page_label": str(real_page),
+                    "source":     pdf_path.stem,
+                })
+            all_docs.extend(batch_docs)
+            page_offset += len(batch_docs)
 
     console.print(
         f"  [green]✓[/green] {pdf_path.name} → {len(all_docs)} pages parsed "
