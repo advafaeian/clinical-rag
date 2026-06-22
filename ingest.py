@@ -11,10 +11,12 @@ Run:
     python ingest.py --provider gemini                 # Gemini (watch for 429s)
     python ingest.py --provider bge_m3 --reset         # wipe & re-ingest
     python ingest.py --pdf data/pdfs/fitzpatrick.pdf   # single file
+    python ingest.py --parser pymupdf4llm              # default: local, no API key
+    python ingest.py --parser llamaparse               # cloud parser (needs LLAMA_PARSE_API_KEY)
 
 Steps:
   1. Validate config / env for chosen provider
-  2. Parse PDFs with LlamaParse
+  2. Parse PDFs (pymupdf4llm by default, or llamaparse)
   3. Chunk into TextNodes
   4. Embed with chosen provider
   5. Persist to provider-scoped ChromaDB collection
@@ -32,7 +34,7 @@ from rich.table   import Table
 
 import config.settings as cfg
 from embeddings.providers  import EmbeddingProvider
-from ingestion.parser      import parse_all_pdfs, parse_pdf
+from ingestion.parser      import parse_all_pdfs, parse_pdf, DEFAULT_PARSER, ParserBackend
 from ingestion.chunker     import chunk_documents
 from ingestion.indexer     import build_index, get_chroma_client, list_indexed_providers
 
@@ -88,6 +90,17 @@ Examples:
         ),
     )
     parser.add_argument(
+        "--parser",
+        type=str,
+        default=None,
+        choices=["pymupdf4llm", "llamaparse"],
+        help=(
+            "PDF parsing backend. "
+            f"Defaults to PARSER in .env (currently: {DEFAULT_PARSER}). "
+            "'pymupdf4llm' is local/free; 'llamaparse' requires LLAMA_PARSE_API_KEY."
+        ),
+    )
+    parser.add_argument(
         "--pdf",
         type=Path,
         default=None,
@@ -115,13 +128,17 @@ Examples:
     provider_str = args.provider or cfg.EMBEDDING_PROVIDER
     provider     = EmbeddingProvider.from_str(provider_str)
 
+    # Resolve parser backend
+    parser_backend: ParserBackend = args.parser or DEFAULT_PARSER  # type: ignore[assignment]
+
     console.print(
         f"[bold]Provider:[/bold] [cyan]{provider.value}[/cyan]  |  "
-        f"[bold]Collection:[/bold] [cyan]{cfg.collection_name_for(provider.value)}[/cyan]"
+        f"[bold]Collection:[/bold] [cyan]{cfg.collection_name_for(provider.value)}[/cyan]  |  "
+        f"[bold]Parser:[/bold] [cyan]{parser_backend}[/cyan]"
     )
 
-    # Validate env for this provider
-    cfg.validate(provider=provider.value)
+    # Validate env for this provider (LlamaParse key only required when using it)
+    cfg.validate(provider=provider.value, parser=parser_backend)
 
     # Optionally reset
     if args.reset:
@@ -132,9 +149,9 @@ Examples:
     console.print(Rule("[bold]Step 1 / 3 — Parsing PDFs[/bold]"))
 
     if args.pdf:
-        documents = parse_pdf(args.pdf.resolve())
+        documents = parse_pdf(args.pdf.resolve(), backend=parser_backend)
     else:
-        documents = parse_all_pdfs()
+        documents = parse_all_pdfs(backend=parser_backend)
 
     # ── Step 2: Chunk ─────────────────────────────────────────────────────────
     console.print(Rule("[bold]Step 2 / 3 — Chunking[/bold]"))
@@ -148,6 +165,7 @@ Examples:
     console.print(
         Panel.fit(
             f"[bold green]✅ Ingestion complete[/bold green]\n"
+            f"  Parser     : [cyan]{parser_backend}[/cyan]\n"
             f"  Provider   : [cyan]{provider.value}[/cyan]\n"
             f"  Collection : [cyan]{cfg.collection_name_for(provider.value)}[/cyan]\n"
             f"  Documents  : {len(documents)}\n"

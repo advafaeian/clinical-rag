@@ -29,6 +29,11 @@ CF_API_TOKEN:        str       = os.getenv("CF_API_TOKEN", "")        # BGE-M3 v
 CF_ACCOUNT_ID:       str       = os.getenv("CF_ACCOUNT_ID", "")        # Cloudflare account ID
 VOYAGE_API_KEY:      str       = os.getenv("VOYAGE_API_KEY", "")      # Voyage AI
 
+# ─── PDF Parser ───────────────────────────────────────────────────────────────
+# "pymupdf4llm"  — local, free, no API key needed (default)
+# "llamaparse"   — cloud, richer layout parsing, requires LLAMA_PARSE_API_KEY
+PARSER: str = os.getenv("PARSER", "pymupdf4llm")
+
 # ─── LlamaParse ───────────────────────────────────────────────────────────────
 LLAMA_PARSE_RESULT_TYPE: str = os.getenv("LLAMA_PARSE_RESULT_TYPE", "markdown")
 LLAMA_PARSE_LANGUAGE:    str = os.getenv("LLAMA_PARSE_LANGUAGE", "en")
@@ -68,26 +73,30 @@ LLM_MAX_TOKENS:   int   = int(os.getenv("LLM_MAX_TOKENS", "2048"))
 CHUNK_SIZE:    int = int(os.getenv("CHUNK_SIZE", "512"))
 CHUNK_OVERLAP: int = int(os.getenv("CHUNK_OVERLAP", "64"))
 
-
-def validate(provider: str | None = None):
+def validate(provider: str | None = None, parser: str | None = None):
     """
     Raise early if required keys are missing.
     Checks the provider-specific key in addition to always-required keys.
+    LLAMA_PARSE_API_KEY is only required when parser='llamaparse'.
     """
     provider = provider or EMBEDDING_PROVIDER
+    parser   = parser   or PARSER
     missing = []
-
+ 
+    # LlamaParse key — only required when explicitly chosen
+    if parser == "llamaparse" and not os.getenv("LLAMA_PARSE_API_KEY"):
+        missing.append("LLAMA_PARSE_API_KEY  (required for PARSER=llamaparse)")
+ 
     # Always required
-    for key in ("LLAMA_PARSE_API_KEY", "COHERE_API_KEY"):
-        if not os.getenv(key):
-            missing.append(key)
-
+    if not os.getenv("COHERE_API_KEY"):
+        missing.append("COHERE_API_KEY")
+ 
     # LLM key — only required when Gemini is the chosen LLM or embedding provider
     llm_provider = os.getenv("LLM_PROVIDER", "gemini")
     if llm_provider == "gemini" or provider == "gemini":
         if not os.getenv("GEMINI_API_KEY"):
             missing.append("GEMINI_API_KEY")
-
+ 
     # Provider-specific embedding key
     _provider_keys = {
         "gemini": "GEMINI_API_KEY",   # same key, already checked above
@@ -100,14 +109,15 @@ def validate(provider: str | None = None):
     # Also check CF_ACCOUNT_ID for bge_m3
     if provider == "bge_m3" and not os.getenv("CF_ACCOUNT_ID"):
         missing.append("CF_ACCOUNT_ID  (required for EMBEDDING_PROVIDER=bge_m3)")
-
+ 
     if missing:
         raise EnvironmentError(
             f"Missing required environment variables:\n"
             + "\n".join(f"  • {k}" for k in missing)
             + "\nCopy .env.example → .env and fill in your keys."
         )
-
+ 
     # Ensure directories exist
     PDF_DIR.mkdir(parents=True, exist_ok=True)
     CHROMA_PERSIST_DIR.mkdir(parents=True, exist_ok=True)
+ 

@@ -2,6 +2,9 @@
 llama-index
 llama-index-core
 
+# PDF Parsing — local (default, no API key)
+pymupdf4llm
+ 
 # PDF Parsing
 llama-parse
 
