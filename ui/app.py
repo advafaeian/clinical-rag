@@ -1,13 +1,13 @@
 """
 ui/app.py
 ──────────
-Streamlit study guide UI for DermRAG.
+Streamlit UI for ClinicalRAG — AI-Powered Physician Assistant.
 
 Features:
   • Provider selector (BGE-M3 / Voyage / Gemini) — shows only indexed ones
   • Chat-style Q&A interface with session history per provider
   • Source citations with expandable passages + rerank score
-  • Sample board exam questions sidebar
+  • Sample clinical questions sidebar
   • Active embedding provider badge
 """
 
@@ -20,12 +20,12 @@ import streamlit as st
 
 from embeddings.providers  import EmbeddingProvider
 from ingestion.indexer     import list_indexed_providers
-from pipeline.rag_pipeline import DermRAGPipeline, RAGResponse, LLMProvider
+from pipeline.rag_pipeline import ClinicalRAGPipeline, RAGResponse, LLMProvider
 import config.settings as cfg
 
 # ─── Page config ──────────────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="DermRAG — Board Study Guide",
+    page_title="ClinicalRAG — Physician Assistant",
     page_icon="🩺",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -89,18 +89,18 @@ LLM_INFO = {
 }
 
 SAMPLE_QUESTIONS = [
-    "What are the diagnostic criteria for psoriasis?",
-    "Describe the treatment ladder for atopic dermatitis.",
-    "What is the Auspitz sign and what disease is it associated with?",
-    "Explain the pathophysiology of pemphigus vulgaris.",
-    "What are the types of cutaneous lupus and their features?",
-    "Describe the ABCDE criteria for melanoma.",
-    "What is the difference between SJS and TEN?",
-    "What is the first-line treatment for tinea capitis?",
-    "What are the subtypes of rosacea?",
-    "Explain VDRL vs FTA-ABS tests for syphilis.",
-    "What is Wickham striae and which disease is it pathognomonic for?",
-    "Describe Wood's lamp findings for common dermatoses.",
+    "What is the first-line treatment for septic shock?",
+    "Describe the diagnostic criteria for heart failure with preserved ejection fraction.",
+    "What are the contraindications for tPA in ischemic stroke?",
+    "Explain the management of diabetic ketoacidosis.",
+    "What is the difference between Type 1 and Type 2 MI?",
+    "Describe the workup for a pulmonary embolism.",
+    "What are the indications for dialysis in acute kidney injury?",
+    "Explain the Child-Pugh score and its clinical use.",
+    "What is the management of hypertensive emergency vs urgency?",
+    "Describe the CURB-65 score for community-acquired pneumonia.",
+    "What are the criteria for ICU admission in pancreatitis?",
+    "Explain the approach to a patient with undifferentiated shock.",
 ]
 
 
@@ -112,14 +112,14 @@ def get_indexed_providers() -> list[str]:
 
 
 @st.cache_resource(show_spinner="Loading pipeline…")
-def get_pipeline(provider: str, llm_provider: str) -> DermRAGPipeline:
-    return DermRAGPipeline.from_existing_index(provider=provider, llm_provider=llm_provider)
+def get_pipeline(provider: str, llm_provider: str) -> ClinicalRAGPipeline:
+    return ClinicalRAGPipeline.from_existing_index(provider=provider, llm_provider=llm_provider)
 
 
 # ─── Sidebar ──────────────────────────────────────────────────────────────────
 with st.sidebar:
-    st.title("🩺 DermRAG")
-    st.caption("Dermatology Board Exam Study Guide")
+    st.title("🩺 ClinicalRAG")
+    st.caption("AI-Powered Physician Assistant")
     st.divider()
 
     # Provider selector
@@ -189,7 +189,7 @@ with st.sidebar:
     st.divider()
 
     # Sample questions
-    st.subheader("📋 Sample Questions")
+    st.subheader("📋 Sample Clinical Questions")
     for q in SAMPLE_QUESTIONS:
         if st.button(q, use_container_width=True, key=f"sample_{q[:25]}"):
             st.session_state.prefill_question = q
@@ -213,8 +213,8 @@ with st.sidebar:
 # ─── Main area ────────────────────────────────────────────────────────────────
 col_title, col_badge = st.columns([5, 1])
 with col_title:
-    st.title("Dermatology Board Exam Study Guide")
-    st.caption("Answers are grounded in your textbooks with inline citations.")
+    st.title("ClinicalRAG — Physician Assistant")
+    st.caption("Answers are grounded in your medical textbooks with inline citations.")
 with col_badge:
     st.markdown(
         f'<div style="padding-top:18px">'
@@ -246,7 +246,7 @@ for msg in st.session_state[history_key]:
 
 # Input
 prefill    = st.session_state.pop("prefill_question", "")
-user_input = st.chat_input("Ask a board exam question…") or (prefill or None)
+user_input = st.chat_input("Ask a clinical question…") or (prefill or None)
 
 if user_input:
     st.session_state[history_key].append({"role": "user", "content": user_input})

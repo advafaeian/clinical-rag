@@ -29,13 +29,13 @@ LLM providers
 Usage
 ─────
   # Default (Gemini):
-  pipeline = DermRAGPipeline.from_existing_index()
+  pipeline = ClinicalRAGPipeline.from_existing_index()
 
   # DeepSeek-R1 on Cloudflare:
-  pipeline = DermRAGPipeline.from_existing_index(llm_provider="deepseek")
+  pipeline = ClinicalRAGPipeline.from_existing_index(llm_provider="deepseek")
 
   # Mix embedding + LLM providers freely:
-  pipeline = DermRAGPipeline.from_existing_index(
+  pipeline = ClinicalRAGPipeline.from_existing_index(
       provider="voyage",
       llm_provider="deepseek",
   )
@@ -84,12 +84,12 @@ class LLMProvider(str, Enum):
 # ─── Prompt templates ─────────────────────────────────────────────────────────
 
 SYSTEM_PROMPT = """\
-You are DermBoardBot, an expert dermatology board exam tutor.
-Your role is to give precise, well-organised answers to dermatology questions
-based ONLY on the provided context passages from dermatology textbooks.
+You are ClinicalRAG, an expert physician assistant.
+Your role is to give precise, well-organised answers to clinical questions
+based ONLY on the provided context passages from medical textbooks.
 
 Rules:
-1. Answer directly and concisely — as you would for a board exam.
+1. Answer directly and concisely, as a physician would expect.
 2. Cite sources inline as [Source: <display_source>] after each relevant fact.
 3. If the context does not contain enough information, say so explicitly —
    do NOT hallucinate or use outside knowledge.
@@ -98,7 +98,7 @@ Rules:
    - Pathophysiology (brief)
    - Classic exam findings / buzzwords
    - Treatment pearls
-5. Flag any high-yield board exam associations with ⭐.
+5. Flag any high-yield clinical pearls or red flags with ⭐.
 """
 
 CONTEXT_TEMPLATE = """\
@@ -316,15 +316,15 @@ class RAGResponse:
 
 # ─── Pipeline class ───────────────────────────────────────────────────────────
 
-class DermRAGPipeline:
+class ClinicalRAGPipeline:
     """
-    End-to-end RAG pipeline for dermatology board exam Q&A.
+    End-to-end RAG pipeline for clinical physician assistant Q&A.
 
     Usage
     -----
-    pipeline = DermRAGPipeline.from_existing_index()
-    pipeline = DermRAGPipeline.from_existing_index(llm_provider="deepseek")
-    pipeline = DermRAGPipeline.from_existing_index(
+    pipeline = ClinicalRAGPipeline.from_existing_index()
+    pipeline = ClinicalRAGPipeline.from_existing_index(llm_provider="deepseek")
+    pipeline = ClinicalRAGPipeline.from_existing_index(
         provider="voyage", llm_provider="deepseek"
     )
 
@@ -355,7 +355,7 @@ class DermRAGPipeline:
         cls,
         provider:     EmbeddingProvider | str | None = None,
         llm_provider: LLMProvider | str | None       = None,
-    ) -> "DermRAGPipeline":
+    ) -> "ClinicalRAGPipeline":
         """
         Load a pre-built ChromaDB index and wire up all components.
 
@@ -373,7 +373,7 @@ class DermRAGPipeline:
         elif isinstance(llm_provider, str):
             llm_provider = LLMProvider.from_str(llm_provider)
 
-        console.print("\n[bold]🚀 Initialising DermRAG Pipeline …[/bold]")
+        console.print("\n[bold]🚀 Initialising ClinicalRAG Pipeline …[/bold]")
 
         index, detected_provider = load_index(provider=provider)
         retriever = build_retriever(index)
@@ -395,7 +395,7 @@ class DermRAGPipeline:
         )
 
     def query(self, question: str) -> RAGResponse:
-        """Run a dermatology question through the full RAG pipeline."""
+        """Run a clinical question through the full RAG pipeline."""
         # 1. Vector retrieval
         candidates = retrieve(question, self.retriever)
 

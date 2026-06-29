@@ -1,7 +1,7 @@
 """
 evaluation/eval_pipeline.py
 ────────────────────────────
-Evaluates the DermRAG pipeline on a set of gold-standard
+Evaluates the ClinicalRAG pipeline on a set of gold-standard
 board exam questions using LlamaIndex's built-in evaluators.
 
 Metrics

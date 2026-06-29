@@ -2,7 +2,7 @@
 """
 query.py
 ─────────
-CLI entry point for querying the DermRAG pipeline.
+CLI entry point for querying the ClinicalRAG pipeline.
 
 Usage:
     python query.py "What is the treatment for pemphigus vulgaris?"
@@ -22,7 +22,7 @@ from rich.table    import Table
 import config.settings as cfg
 from embeddings.providers      import EmbeddingProvider
 from ingestion.indexer         import list_indexed_providers
-from pipeline.rag_pipeline     import DermRAGPipeline, LLMProvider
+from pipeline.rag_pipeline     import ClinicalRAGPipeline, LLMProvider
 
 console = Console()
 
@@ -42,12 +42,12 @@ def print_response(response):
     )
 
 
-def interactive_mode(pipeline: DermRAGPipeline):
+def interactive_mode(pipeline: ClinicalRAGPipeline):
     console.print(
         Panel.fit(
-            f"[bold cyan]DermRAG Interactive Mode[/bold cyan]\n"
+            f"[bold cyan]ClinicalRAG Interactive Mode[/bold cyan]\n"
             f"Embedding provider: [cyan]{pipeline.embedding_provider.value}[/cyan]\n\n"
-            "Type your board exam question and press Enter.\n"
+            "Type your clinical question and press Enter.\n"
             "Type [bold]exit[/bold] or [bold]quit[/bold] to stop.",
         )
     )
@@ -69,7 +69,7 @@ def interactive_mode(pipeline: DermRAGPipeline):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Query the DermRAG dermatology board exam pipeline.",
+        description="Query the ClinicalRAG clinical physician assistant pipeline.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -134,7 +134,7 @@ Examples:
 
     cfg.validate(provider=args.provider or cfg.EMBEDDING_PROVIDER)
 
-    pipeline = DermRAGPipeline.from_existing_index(
+    pipeline = ClinicalRAGPipeline.from_existing_index(
         provider=args.provider,
         llm_provider=args.llm,
     )

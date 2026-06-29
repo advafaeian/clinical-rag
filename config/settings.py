@@ -47,10 +47,10 @@ EMBEDDING_BATCH_SIZE: int = int(os.getenv("EMBEDDING_BATCH_SIZE", "32"))
 # ─── ChromaDB ─────────────────────────────────────────────────────────────────
 # Each provider gets its own collection so you can have all three indexed
 # simultaneously and switch at query time without re-ingesting.
-_BASE_COLLECTION = os.getenv("CHROMA_COLLECTION_BASE", "derm_boards")
+_BASE_COLLECTION = os.getenv("CHROMA_COLLECTION_BASE", "clinical_rag")
 
 def collection_name_for(provider: str) -> str:
-    """Return a provider-scoped collection name, e.g. 'derm_boards_voyage'."""
+    """Return a provider-scoped collection name, e.g. 'clinical_rag_voyage'."""
     return f"{_BASE_COLLECTION}_{provider}"
 
 # Convenience: the active collection based on current EMBEDDING_PROVIDER
@@ -120,4 +120,3 @@ def validate(provider: str | None = None, parser: str | None = None):
     # Ensure directories exist
     PDF_DIR.mkdir(parents=True, exist_ok=True)
     CHROMA_PERSIST_DIR.mkdir(parents=True, exist_ok=True)
- 
