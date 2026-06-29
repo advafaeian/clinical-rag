@@ -81,9 +81,28 @@ def list_indexed_providers() -> list[str]:
 
 # ─── Core: build ──────────────────────────────────────────────────────────────
 
+def already_indexed_files(provider: EmbeddingProvider) -> set[str]:
+    """
+    Return the set of file_path values already present in the collection.
+    Used to skip re-ingesting PDFs that haven't changed.
+    """
+    client = get_chroma_client()
+    name   = _collection_name(provider)
+    try:
+        col     = client.get_collection(name)
+        results = col.get(include=["metadatas"])
+        return {
+            m["file_path"]
+            for m in results["metadatas"]
+            if m and "file_path" in m
+        }
+    except Exception:
+        return set()
+
+
 def build_index(
     nodes: List[TextNode],
-    provider: EmbeddingProvider | None = None,
+    emb_provider: EmbeddingProvider | None = None,
 ) -> VectorStoreIndex:
     """
     Embed nodes with the chosen provider and store them in ChromaDB.
@@ -94,13 +113,46 @@ def build_index(
     provider : Which embedding provider to use.
                Defaults to cfg.EMBEDDING_PROVIDER from .env
 
-    The collection is stamped with the provider name so load_index()
+    Deduplication
+    -------------
+    Nodes whose file_path is already present in the collection are skipped,
+    so re-running ingest or using --pdf on an already-indexed file is safe.
+
+    The collection is stamped with the embedding provider name so load_index()
     can auto-detect it later — no manual tracking needed.
     """
-    if provider is None:
-        provider = EmbeddingProvider.from_str(cfg.EMBEDDING_PROVIDER)
+    if emb_provider is None:
+        emb_provider = EmbeddingProvider.from_str(cfg.EMBEDDING_PROVIDER)
 
-    collection_name = _collection_name(provider)
+    # ── Deduplicate: drop nodes from files already in the collection ──────────
+    indexed_files = already_indexed_files(emb_provider)
+    if indexed_files:
+        before = len(nodes)
+        nodes  = [
+            n for n in nodes
+            if n.metadata.get("file_path", "") not in indexed_files
+        ]
+        skipped = before - len(nodes)
+        if skipped:
+            console.print(
+                f"[dim]⟳ Skipped {skipped} nodes from {len(indexed_files)} "
+                f"already-indexed file(s).[/dim]"
+            )
+
+    if not nodes:
+        console.print("[yellow]⚠ Nothing new to index — all files already present.[/yellow]")
+        # Still need to return a valid index
+        collection      = _get_or_create_collection(emb_provider)
+        embed_model     = build_embed_model(emb_provider)
+        vector_store    = ChromaVectorStore(chroma_collection=collection)
+        storage_context = StorageContext.from_defaults(vector_store=vector_store)
+        return VectorStoreIndex.from_vector_store(
+            vector_store=vector_store,
+            storage_context=storage_context,
+            embed_model=embed_model,
+        )
+
+    collection_name = _collection_name(emb_provider)
     console.print(
         f"\n[bold]🔢 Embedding {len(nodes)} nodes[/bold] "
         f"→ collection [cyan]{collection_name}[/cyan]"
@@ -109,8 +161,8 @@ def build_index(
     max_retries = 5
     for attempt in range(1, max_retries + 1):
         try:
-            embed_model     = build_embed_model(provider)
-            collection      = _get_or_create_collection(provider)
+            embed_model     = build_embed_model(emb_provider)
+            collection      = _get_or_create_collection(emb_provider)
             vector_store    = ChromaVectorStore(chroma_collection=collection)
             storage_context = StorageContext.from_defaults(vector_store=vector_store)
             
@@ -130,8 +182,8 @@ def build_index(
             )
             sleep(2**attempt)
 
-    # Stamp the collection so retrieval can auto-detect the provider
-    stamp_collection(collection, provider)
+    # Stamp the collection so retrieval can auto-detect the emb_provider
+    stamp_collection(collection, emb_provider)
 
     console.print(
         f"[bold green]✓ Indexing complete.[/bold green] "
