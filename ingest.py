@@ -11,7 +11,8 @@ Run:
     python ingest.py --provider gemini                 # Gemini (watch for 429s)
     python ingest.py --provider bge_m3 --reset         # wipe & re-ingest
     python ingest.py --pdf data/pdfs/fitzpatrick.pdf   # single file
-    python ingest.py --parser pymupdf4llm              # default: local, no API key
+    python ingest.py --parser fitz_hybrid              # default: local, multi-column + heading hierarchy
+    python ingest.py --parser pymupdf4llm              # local, flat markdown only
     python ingest.py --parser llamaparse               # cloud parser (needs LLAMA_PARSE_API_KEY)
 
 Steps:
@@ -93,18 +94,20 @@ Examples:
         "--parser",
         type=str,
         default=None,
-        choices=["pymupdf4llm", "llamaparse"],
+        choices=["fitz_hybrid", "pymupdf4llm", "llamaparse"],
         help=(
             "PDF parsing backend. "
             f"Defaults to PARSER in .env (currently: {DEFAULT_PARSER}). "
-            "'pymupdf4llm' is local/free; 'llamaparse' requires LLAMA_PARSE_API_KEY."
+            "'fitz_hybrid' is local/free with full heading hierarchy (default); "
+            "'pymupdf4llm' is local/free with flat markdown only; "
+            "'llamaparse' requires LLAMA_PARSE_API_KEY."
         ),
     )
     parser.add_argument(
         "--pdf",
         type=Path,
         default=None,
-        help="Ingest a single PDF instead of all files in data/pdfs/",
+        help="Ingest a single PDF instead of all files in data/pdfs/. Safe to re-run — already-indexed files are skipped.",
     )
     parser.add_argument(
         "--reset",
@@ -169,7 +172,7 @@ Examples:
             f"  Provider   : [cyan]{provider.value}[/cyan]\n"
             f"  Collection : [cyan]{cfg.collection_name_for(provider.value)}[/cyan]\n"
             f"  Documents  : {len(documents)}\n"
-            f"  Nodes      : {len(nodes)}\n"
+            f"  Nodes      : {len(nodes)} (duplicates skipped automatically)\n"
             f"  Time       : {elapsed:.1f}s\n\n"
             f"[dim]Query with:  python query.py --provider {provider.value} \"...\"\n"
             f"UI with:     streamlit run ui/app.py[/dim]",
